@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EcoNet · Live Dashboard</title>
+  <link rel="preload" href="fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+</head>
+<body>
+  <div id="alert-banner" class="alert-banner" role="alert" hidden>
+    <svg class="alert-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4.5M12 17.5v.01"/></svg>
+    <div class="alert-banner-text">
+      <strong id="alert-title"></strong>
+      <span id="alert-detail"></span>
+    </div>
+    <div class="alert-banner-actions">
+      <button id="alert-show" class="btn btn-banner" type="button">Show on map</button>
+      <button id="alert-dismiss" class="btn btn-banner" type="button">Dismiss</button>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z" fill="#10B981"/>
+        <path d="M5 19 13 11" stroke="#0F766E" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <h1>EcoNet</h1>
+        <p class="subtitle">Edge-AI environment monitor</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="segmented" role="radiogroup" aria-label="Data source">
+        <label><input type="radio" name="source" value="usb"> USB cable</label>
+        <label><input type="radio" name="source" value="server" checked> Server feed</label>
+      </div>
+
+      <button id="connect-btn" class="btn btn-primary" type="button" hidden>Connect ESP32</button>
+
+      <label id="real-only-wrap" class="check">
+        <input id="real-only" type="checkbox" checked> Real sensors only
+      </label>
+
+      <label id="forward-wrap" class="check" hidden>
+        <input id="forward" type="checkbox" checked> Also save to server
+      </label>
+
+      <span id="conn-pill" class="pill pill-idle" role="status">
+        <span class="dot"></span><span id="conn-text">Disconnected</span>
+      </span>
+    </div>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <main class="layout">
+    <!-- AI prediction -->
+    <section id="status-card" class="card status-card status-none" aria-live="polite">
+      <div class="status-main">
+        <div id="status-icon" class="status-icon" aria-hidden="true"></div>
+        <div>
+          <p class="eyebrow">Prediction from the on-board model</p>
+          <p id="status-label" class="status-label">No data yet</p>
+          <p id="status-desc" class="status-desc">Connect the ESP32 or start the server feed to see live readings.</p>
+        </div>
+      </div>
+      <div class="scale" aria-label="Air quality index scale">
+        <p class="scale-readout"><span id="scale-value" class="scale-value">—</span><span id="scale-band" class="scale-band">AQI</span></p>
+        <div class="scale-track" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i>
+          <span id="scale-marker" class="scale-marker" hidden></span>
+        </div>
+        <ol id="scale-labels" class="scale-labels">
+          <li>Good</li><li>Moderate</li><li>Unhealthy for some</li><li>Unhealthy</li><li>Very unhealthy</li>
+        </ol>
+      </div>
+      <dl class="status-meta">
+        <div><dt>Node</dt><dd id="meta-node">—</dd></div>
+        <div><dt>Model</dt><dd id="meta-model">—</dd></div>
+        <div><dt>Source</dt><dd id="meta-source">—</dd></div>
+        <div><dt>Sensors</dt><dd id="meta-sensors">—</dd></div>
+        <div><dt>Last update</dt><dd id="meta-updated">—</dd></div>
+      </dl>
+    </section>
+
+    <!-- AQI alert settings -->
+    <section id="alert-bar" class="card alert-bar" aria-label="AQI alert settings">
+      <label class="check alert-switch"><input id="alert-enabled" type="checkbox" checked> <strong>Alert me when AQI reaches</strong></label>
+      <input id="alert-threshold" class="num-input" type="number" min="20" max="500" step="10" value="150" inputmode="numeric" aria-label="Alert level (AQI)">
+      <div class="presets" role="group" aria-label="Alert level presets">
+        <button type="button" class="chip" data-aqi="100" title="Unhealthy for some groups starts at 101">100</button>
+        <button type="button" class="chip" data-aqi="150" title="Unhealthy starts at 151">150</button>
+        <button type="button" class="chip" data-aqi="200" title="Very unhealthy starts at 201">200</button>
+      </div>
+      <label class="check"><input id="alert-sound" type="checkbox" checked> Sound</label>
+      <label class="check"><input id="alert-notify" type="checkbox"> Desktop notification</label>
+      <button id="alert-test" class="btn btn-secondary btn-small" type="button">Test alert</button>
+      <p id="alert-status" class="alert-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- Dial authorities: a demo button, it never calls anyone -->
+    <section id="dial-bar" class="card dial-bar" aria-label="Dial authorities (demo)" hidden>
+      <div class="dial-text">
+        <strong>Conditions look dangerous <span class="dial-tag">Demo</span></strong>
+        <span id="dial-reason"></span>
+        <span id="dial-note" class="muted small" role="status" aria-live="polite">Demo only: this button does not call anyone.</span>
+      </div>
+      <button id="dial-btn" class="btn btn-danger" type="button">Dial authorities</button>
+    </section>
+
+    <!-- Live map + sites -->
+    <section id="map-card" class="card map-card" aria-label="Live map">
+      <header class="card-head">
+        <h2>Live map</h2>
+        <span class="muted" id="nodes-count"></span>
+      </header>
+      <div class="map-body">
+        <div class="map-stage">
+          <div id="map" class="map" role="application" aria-label="Map of sensor nodes"></div>
+          <svg id="nodes-map" class="nodes-map" viewBox="0 0 400 240" role="img" aria-label="Layout of sensor sites" hidden></svg>
+          <p id="map-empty" class="map-empty" hidden></p>
+        </div>
+        <div class="map-side">
+          <div class="loc-panel">
+            <p id="loc-title" class="loc-title">No node yet</p>
+            <p id="loc-text" class="loc-text muted small" role="status" aria-live="polite">Waiting for a node to report.</p>
+            <div class="loc-actions">
+              <button id="loc-here" class="btn btn-secondary btn-small" type="button">Use my location</button>
+              <button id="loc-place" class="btn btn-secondary btn-small" type="button" aria-pressed="false">Place on map</button>
+              <button id="loc-clear" class="btn btn-secondary btn-small" type="button" hidden>Clear pin</button>
+              <button id="map-fit" class="btn btn-secondary btn-small" type="button" hidden>Show all</button>
+            </div>
+          </div>
+          <div id="nodes-list" class="nodes-list" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Metrics -->
+    <section class="metrics" aria-label="Live telemetry">
+      <article class="card metric metric-temperature">
+        <header class="metric-head">
+          <h2>Temperature</h2>
+          <span class="metric-range" id="range-temperature">—</span>
+        </header>
+        <p class="metric-value"><span id="value-temperature">—</span><span class="unit">°C</span></p>
+        <div class="chart" data-metric="temperature">
+          <canvas aria-label="Temperature trend" role="img"></canvas>
+          <div class="tooltip" hidden></div>
+        </div>
+      </article>
+
+      <article class="card metric metric-humidity">
+        <header class="metric-head">
+          <h2>Humidity</h2>
+          <span class="metric-range" id="range-humidity">—</span>
+        </header>
+        <p class="metric-value"><span id="value-humidity">—</span><span class="unit">%</span></p>
+        <div class="chart" data-metric="humidity">
+          <canvas aria-label="Humidity trend" role="img"></canvas>
+          <div class="tooltip" hidden></div>
+        </div>
+      </article>
+
+      <article class="card metric metric-aqi">
+        <header class="metric-head">
+          <h2>Air quality index</h2>
+          <span class="metric-range" id="range-aqi">—</span>
+        </header>
+        <p class="metric-value"><span id="value-aqi">—</span><span class="unit" id="aqi-band">AQI</span></p>
+        <div class="chart" data-metric="aqi">
+          <canvas aria-label="Air quality index trend" role="img"></canvas>
+          <div class="tooltip" hidden></div>
+        </div>
+        <p id="aqi-forecast" class="forecast" aria-live="polite">—</p>
+      </article>
+    </section>
+
+    <!-- Lower row -->
+    <section class="lower">
+      <article class="card">
+        <header class="card-head">
+          <h2>Recent readings</h2>
+          <span class="muted"><span id="reading-count">0 readings</span> · <a href="/api/export.csv" download>Export CSV</a></span>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Time</th><th class="num">Temp</th><th class="num">Humidity</th><th class="num">AQI</th><th>Prediction</th></tr>
+            </thead>
+            <tbody id="readings-body">
+              <tr class="empty-row"><td colspan="5">Waiting for readings…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <aside class="side">
+        <article class="card" id="why-card">
+          <h2>Why this prediction?</h2>
+          <p class="muted small" id="why-intro">The decision tree checks one rule at a time. These are the rules that fired for the latest reading.</p>
+          <ol id="why-steps" class="why-steps"></ol>
+        </article>
+
+        <article class="card help">
+          <h2>How to connect</h2>
+          <ol>
+            <li><strong>USB cable:</strong> plug in the ESP32, choose <em>USB cable</em>, then <em>Connect ESP32</em>. Needs Chrome or Edge.</li>
+            <li><strong>Server feed:</strong> set Wi-Fi details in <code>EcoNet.ino</code> (<code>ENABLE_WIFI</code>). The board posts to <code>/data</code>.</li>
+          </ol>
+          <p class="muted small">The board resets when the USB port opens, so the first reading takes about 5 seconds.</p>
+        </article>
+
+        <article class="card">
+          <h2>Decision tree</h2>
+          <p class="muted small">The ESP32 runs this tree, exported from <code>EcoNetAI</code> into <code>model.h</code>.</p>
+          <a id="tree-link" class="btn btn-secondary" href="/model/decision_tree.png" target="_blank" rel="noopener">Open decision_tree.png</a>
+        </article>
+
+        <details class="card log">
+          <summary>Raw serial log</summary>
+          <pre id="serial-log">Nothing received yet.</pre>
+        </details>
+      </aside>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

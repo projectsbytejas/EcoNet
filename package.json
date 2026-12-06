@@ -1,0 +1,21 @@
+{
+  "name": "econet",
+  "version": "1.0.0",
+  "description": "EcoNet edge-AI environment monitor: ESP32 firmware, decision-tree model, and live web dashboard",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "simulate": "node tools/simulate.js",
+    "simulate:multi": "NODES=3 node tools/simulate.js",
+    "simulate:many": "NODES=12 node tools/simulate.js",
+    "power": "node tools/power_estimate.js",
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
