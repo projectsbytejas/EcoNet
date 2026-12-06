@@ -132,7 +132,8 @@ function loadHistory() {
 }
 
 function saveReadings(list) {
-    try {
+    try
+     {
         fs.mkdirSync(DATA_DIR, { recursive: true });
         if (!fs.existsSync(LOG_FILE)) fs.writeFileSync(LOG_FILE, LOG_HEADER);
         const lines = list.map((r) =>
